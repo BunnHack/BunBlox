@@ -1,0 +1,92 @@
+name: Rust
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Rust / ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Record host and assert native architecture
+        shell: bash
+        run: |
+          mkdir -p target/ci-evidence
+          {
+            uname -a
+            uname -m
+            getconf PAGESIZE
+            cat /etc/os-release
+            rustc -Vv
+            cargo -V
+            echo "Scope: native Rust tests and synthetic mock only; no guest execution"
+          } | tee target/ci-evidence/host.txt
+          test "$(uname -m)" = "${{ matrix.arch }}"
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Run native workspace tests
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --workspace --locked 2>&1 | tee target/ci-evidence/tests.log
+      - name: Record synthetic mock trace (not a native guest trap test)
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo run -p bunblox-core --locked --example mock-traps 2>&1 | tee target/ci-evidence/mock-trace.log
+      - run: cargo build --workspace --release --locked
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rust-${{ matrix.arch }}-evidence
+          path: target/ci-evidence/
+
+  arm64-fixtures:
+    name: Mach-O static checks / ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Assert native host architecture
+        shell: bash
+        run: |
+          uname -a
+          test "$(uname -m)" = "${{ matrix.arch }}"
+      - run: sudo apt-get update && sudo apt-get install -y python3 clang-18 lld-18 llvm-18
+      - run: python3 scripts/check-arm64-fixtures.py
+      - run: cargo run -p bunblox --locked -- inspect target/m1-fixtures/traps.macho
+      - name: Confirm guest execution is still refused
+        shell: bash
+        run: |
+          set +e
+          cargo run -p bunblox --locked -- run target/m1-fixtures/traps.macho >target/m1-fixtures/run.log 2>&1
+          status=$?
+          set -e
+          test "$status" -eq 1
+          grep -F "execution unavailable" target/m1-fixtures/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm64-fixture-static-checks-${{ matrix.arch }}
+          path: target/m1-fixtures/

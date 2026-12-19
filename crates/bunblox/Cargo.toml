@@ -1,0 +1,13 @@
+[package]
+name = "bunblox"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+bunblox-core = { path = "../bunblox-core" }
+bunblox-protocol = { path = "../bunblox-protocol" }
+
+[lints]
+workspace = true
