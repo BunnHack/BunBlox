@@ -1,22 +1,42 @@
 # M1：ARM64 ABI 實驗規格與 fixtures
 
-狀態：**已有可重現的客體建置、靜態檢查與純資料 mock backend；沒有原生 trap backend 或 ARM64 執行紀錄。**
+狀態：**已有可重現的客體建置、靜態檢查、純資料 mock 與原生 ARM64 BRK signal-context 紀錄；尚無 Darwin SVC 攔截 backend。**
 本文件不是 M1 驗收結果。不要對宿主直接執行這些 Mach-O，不要安裝或放寬宿主的
 seccomp／SELinux 政策，也不要以 root 執行。只使用本 repository 自製的測試輸入。
 
 ## GitHub Actions 的原生 ARM64 CI
 
 `.github/workflows/ci.yml` 對 x86_64（`ubuntu-24.04`）與 aarch64
-（`ubuntu-24.04-arm`）各跑 Rust 與 Mach-O 靜態檢查，共四個 jobs。
-每個 job 會核對 `uname -m`，ARM64 不是以 x86_64 cross-build 或 QEMU 替代。
+（`ubuntu-24.04-arm`）各跑 Rust 與 Mach-O 靜態檢查，另有 ARM64 BRK signal-context
+job，共五個 jobs。前四個核對 `uname -m`；BRK runner 以 Python `platform.machine()`
+拒絕非 aarch64。ARM64 不以 x86_64 cross-build 或 QEMU 替代。
 支援 push、pull request 與手動 `workflow_dispatch`；只要求唯讀 repository 權限。
 Hosted runner 的可用性與 Actions 配額取決於帳號／方案，不會自動改成付費 runner。
 
 Rust job 保存 host／page size／toolchain、完整測試輸出與合成 mock trace artifacts；
 fixture job 保存 LLVM 版本、建置命令、disassembly 及拒絕執行的紀錄。
 這可驗證 Rust 模型在 ARM64 userspace 上運作，但 runner 不是下述實體 Pi profile，
-也不會執行 Mach-O、安裝 seccomp filter 或測試原生 trap capture／restore。
-因此即使 CI 全綠，也不能勾選下列真機 ABI 驗收項目。
+不會執行 Mach-O 或安裝 seccomp filter。新增的獨立 C／assembly 實驗只執行自製 ELF
+中的 BRK，驗證 Linux signal-context capture／patch／resume，詳見下節。
+因此即使 CI 全綠，也不能勾選下列 Darwin SVC 真機 ABI 驗收項目。
+
+## 原生 BRK signal-context 實驗（已於 hosted ARM64 通過）
+
+來源與重現步驟：[experiments/arm64-signal](../experiments/arm64-signal/README.md)。
+這是 Rust workspace 之外的自製 Linux ELF C／assembly probe；Rust 的 std-only 與
+`unsafe_code = "forbid"` 不變。使用一般使用者、Linux/glibc `ucontext_t` 與 SIGTRAP，
+不安裝 filter、不執行 SVC、不變更政策、不載入 Mach-O。
+
+`-O0`／`-O2` 各重複三次，檢查三種固定 mock 回傳的 x0–x30／SP／PC／NZCV；
+先核對精確 BRK PC，再修改 context，並以恢復後的組合語言取得實際寄存器快照。
+BSD case 驗證 carry 清除／設定及 N/Z/V 保留，Mach case 保留 x1 與 PSTATE。
+未知 x16／不符合預期的自製 PC 由獨立程序測試，必須 exit 2；有 alarm 與外部超時。
+原始紀錄、runner／compiler 及 run URL 見 [已驗證範圍](VALIDATION.md)。
+
+限制：只量測 NZCV 的原生回復；其餘 PSTATE bits 僅核對 context 內的修改，未證明
+硬體回復。沒有 SIMD／FP／SVE、TLS、並行／非同步／巢狀 signals 或 alternate stack
+驗收，也不推論 Darwin SVC／seccomp 的 PC convention 或 Android 支援。這不是下方
+Mach-O syscall fixture 的執行結果，M1 仍未完成。
 
 ## 參考測試機規格（待配置與實測）
 
@@ -114,7 +134,7 @@ kernel 對此 number 的行為。目前 `trap_mock` 僅回傳下列固定 mock �
 用 harness 初始化其餘 registers 為已知 sentinel，再比對未宣告修改的完整狀態。
 BSD 成功測試要驗證 carry 清除，BSD error 測試要驗證 carry 設定與 errno 回傳；Mach
 結果獨立驗證，不套用 BSD carry/errno 規則。以下已固定純資料 mock 回傳契約；它不證明
-原生 flags 可正確回傳。目前仍未實作任何原生 register capture／restore。
+原生 flags 可正確回傳。另有 BRK-only 原生 capture／restore 實驗，但沒有實作 SVC backend。
 
 ## 純資料 mock backend（不是原生攔截器）
 

@@ -21,8 +21,10 @@
 驗收：能在真 ARM64 Linux 上重現 fixture 的預期結果，並提供原始測試紀錄。
 
 進度：自製 fixtures、LLVM 18 雙重建置／指令靜態檢查與純資料固定回傳 mock backend
-已加入；參考測試機規格、register／flags 契約與未測矩陣見 [M1 實驗規格](M1-ARM64.md)。
-尚未有真 ARM64 執行紀錄，不代表 M1 驗收通過。
+已加入；原生 ARM64 CI 已通過 Rust、靜態檢查及獨立 BRK signal-context 實驗，
+含 x0–x30／SP／PC／NZCV 捕捉與回復、未知 x16／非預期 PC 的拒絕。
+參考測試機規格、register／flags 契約與未測矩陣見 [M1 實驗規格](M1-ARM64.md)。
+尚無 Darwin SVC／Mach-O 客體執行紀錄；BRK 通過不代表 M1 驗收通過。
 
 ## M2：最小客體執行
 

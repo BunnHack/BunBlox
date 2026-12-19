@@ -4,7 +4,7 @@
 
 - Host：x86_64 Linux。
 - Rust：rustc 1.100.1；Cargo 1.100.1。
-- ARM64 Linux：GitHub hosted runner 原生 Rust／靜態檢查通過（見下方 CI 紀錄）；實體裝置與原生 guest trap 未測。
+- ARM64 Linux：GitHub hosted runner 原生 Rust／靜態檢查及 BRK signal-context 實驗通過；實體裝置與 Darwin SVC trap 未測。
 - Android cross-build／APK／真機：未測試。
 - 第三方 macOS executable、Apple frameworks、Roblox Studio：未測試、未執行。
 
@@ -60,7 +60,8 @@ cargo run -p bunblox --locked -- run target/m1-fixtures/traps.macho
 `crates/gpu-host/tests/daemon.rs` 已改為等待實際連線成功；修正後 daemon 測試連續
 40 輪通過，隨後完整 workspace 21 項測試與 fmt／clippy／debug、release build 通過。
 
-真 ARM64 的 trap、register／flags、threads、signals、TLS 與 policy 拒絕驗收仍全部未測；
+這一階段尚未執行 ARM64 的 trap／register／flags 等驗收；後續 BRK-only 實測另列於下方。
+Darwin SVC、threads／TLS 與 policy 拒絕仍未驗收；
 參見 [M1 實驗規格](M1-ARM64.md)。本輪沒有啟動任何客體。
 
 ## M1 純資料 mock backend 驗證
@@ -104,8 +105,35 @@ Artifacts：`rust-aarch64-evidence`、`rust-x86_64-evidence`、
 或實體 Pi profile 的 ABI 驗收。Workflow 出現 checkout／upload-artifact v4 的
 Node.js 20 deprecation warnings，但未影響本次成功結果。
 
+## 原生 ARM64 BRK signal-context 實測
+
+已驗證 run：[50447699232](https://github.com/BunnHack/BunBlox/actions/runs/50447699232)，
+commit `d27de529b38cc940930687442c2e116a8c51db33`；五個 jobs 全部 success。
+新增 `Native BRK signal-context / aarch64`，原有四個 Rust／Mach-O 靜態 jobs 亦通過。
+
+- 自製 Linux ELF C／assembly，執行 BRK 而非 SVC，未載入 Mach-O 或放寬政策。
+- Runner：Linux `7.0.0-1020-azure`、`aarch64`、4096-byte pages。
+- Compiler：Ubuntu GCC `13.3.0-6ubuntu2~24.04.2`，保留 `-Wall -Wextra -Werror`。
+- `-O0`、`-O2` 各重複三次，三組固定 mock replies 的 x0–x30／SP／PC／NZCV
+  捕捉、context 修改及真正恢復後的快照均符合預期（合計 18 次 BRK 回復）。
+- 原始 PC 指向 BRK，resume label 恰為 PC+4；這個觀察僅適用本次 BRK 實驗。
+- BSD success：NZCV `0xf0000000` → `0xd0000000`；Mach：`0xb0000000` 不變；
+  BSD error：`0xd0000000` → `0xf0000000`。x8 保留，dispatch 僅依 x16。
+- 兩種 optimization 各執行 unknown x16／unexpected PC 負面案例，均 exit 2 且符合診斷。
+- Artifact：`native-arm64-brk-signal-context`，含 `probe.log` 與兩個 probe binaries。
+  本機下載位置：`target/ci-runs/50447699232/brk/probe.log`（不納入 Git）。
+
+前次 run [50447404883](https://github.com/BunnHack/BunBlox/actions/runs/50447404883)
+的 O0 實測通過，但 O2 編譯因 fortified `write` 返回值警告失敗；修正為明確儲存返回值，
+未停用警告或移除 `-Werror`，再得到上述成功結果。
+
+這證明有限的原生 BRK signal-context 回復，不是 Darwin SVC trap backend 或 M1 驗收。
+非 NZCV 的 PSTATE bits 僅核對 context 內保留；SIMD／FP／SVE、TLS、並行 threads、
+非同步／巢狀 signals、alternate stack、seccomp／Android policy 均未驗收。
+`bunblox run` 保持 exit 1 拒絕客體執行；Rust workspace 不含新增 unsafe 或外部相依。
+
 ## 不可由此推導的結論
 
-以上只證明主機端原型與合成資料模型可編譯／運作，不證明完整 Mach-O 驗證、
+以上證明主機端原型、合成資料模型與有限的原生 BRK signal-context 回復可運作，不證明完整 Mach-O 驗證、
 Darwin ABI 相容性、沙箱安全性、framework 相容性、Metal 正確性或 Studio 可執行。
 GitHub Actions 的雙架構 Rust／靜態檢查已通過，但尚未測試宣告的最低 Rust 版本。

@@ -17,6 +17,8 @@
 | `bunblox run` | 檢查輸入後明確回報缺少的執行元件，退出非零 | 不會執行客體 |
 
 全 workspace 目前只使用 Rust 標準函式庫；沒有下載或連結參考專案。
+另有獨立 [Linux ARM64 BRK signal-context 實驗](experiments/arm64-signal/README.md)
+（C／assembly），CI 已驗證原生 register／NZCV 回復；不是 Darwin SVC 或 Mach-O 執行。
 
 ## 快速開始
 
