@@ -4,7 +4,8 @@
 
 - Host：x86_64 Linux。
 - Rust：rustc 1.100.1；Cargo 1.100.1。
-- ARM64 Linux、Android cross-build／APK／真機：未測試。
+- ARM64 Linux：GitHub hosted runner 原生 Rust／靜態檢查通過（見下方 CI 紀錄）；實體裝置與原生 guest trap 未測。
+- Android cross-build／APK／真機：未測試。
 - 第三方 macOS executable、Apple frameworks、Roblox Studio：未測試、未執行。
 
 ## 通過的檢查
@@ -51,7 +52,7 @@ cargo run -p bunblox --locked -- run target/m1-fixtures/traps.macho
 - LLVM 18.1.3 本機產物 SHA-256：
   `d2f9c62c166f80969865dd3ece3778e08528f82dcb2e58410000e3d0fb4cb29c`。
 - 原始工具版本、命令與 disassembly 記錄於本機 `target/m1-fixtures/build.log`；
-  CI job 已配置上傳 artifact，但尚未於遠端執行。
+  CI job 已於雙架構執行並上傳 artifacts，見下方 CI 紀錄。
 - 含空白的自訂輸出路徑通過；缺少組譯器時明確以 exit 2 拒絕。
 - 新增兩項 Rust trap 測試：fixture x16 分類與 namespace 邊界，不表示 trap 已被攔截。
 
@@ -77,11 +78,34 @@ cargo run -p bunblox --locked -- run target/m1-fixtures/traps.macho
 
 本輪完整 workspace **32 項測試通過**，fmt／clippy／debug、release build 通過。
 既有 LLVM fixtures 雙重建置／負面檢查再次通過，SHA-256 不變；`inspect` 通過，
-`run` 仍按預期以 exit 1 拒絕執行。CI 已加入 mock example，但遠端仍未執行。
+`run` 仍按預期以 exit 1 拒絕執行。CI 的 mock example 亦已於雙架構通過。
 M1 真機驗收與原生 trap backend 仍未完成。
+
+## GitHub Actions 原生雙架構驗證
+
+Repository：[BunnHack/BunBlox](https://github.com/BunnHack/BunBlox)（public）。
+已驗證 run：[50445133603](https://github.com/BunnHack/BunBlox/actions/runs/50445133603)，
+commit `df046e70089df25e52e4b011552e7efc86a1ec64`；四個 jobs 全部 success。
+
+| Job | Runner | 結果 |
+| --- | --- | --- |
+| Rust / aarch64 | `ubuntu-24.04-arm` | fmt、clippy、32 項測試、mock example、release build 通過 |
+| Rust / x86_64 | `ubuntu-24.04` | 同上 |
+| Mach-O static checks / aarch64 | `ubuntu-24.04-arm` | 雙重建置、指令／負面檢查、inspect、run 拒絕通過 |
+| Mach-O static checks / x86_64 | `ubuntu-24.04` | 同上 |
+
+ARM64 log 確認 `uname -m = aarch64`、Rust host `aarch64-unknown-linux-gnu`、
+Ubuntu 24.04.5 LTS、kernel `7.0.0-1020-azure`、4096-byte pages、Rust 1.100.1。
+ARM64 fixture SHA-256 與上方本機值相同。
+Artifacts：`rust-aarch64-evidence`、`rust-x86_64-evidence`、
+`arm64-fixture-static-checks-aarch64`、`arm64-fixture-static-checks-x86_64`。
+
+這次執行證明原生 ARM64 hosted runner 可跑現有 Rust 測試，不是 Mach-O guest 執行
+或實體 Pi profile 的 ABI 驗收。Workflow 出現 checkout／upload-artifact v4 的
+Node.js 20 deprecation warnings，但未影響本次成功結果。
 
 ## 不可由此推導的結論
 
 以上只證明主機端原型與合成資料模型可編譯／運作，不證明完整 Mach-O 驗證、
 Darwin ABI 相容性、沙箱安全性、framework 相容性、Metal 正確性或 Studio 可執行。
-CI workflow 已加入，但尚未在遠端 GitHub Actions 執行。尚未測試宣告的最低 Rust 版本。
+GitHub Actions 的雙架構 Rust／靜態檢查已通過，但尚未測試宣告的最低 Rust 版本。
