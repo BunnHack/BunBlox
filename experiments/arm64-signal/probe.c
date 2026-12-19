@@ -70,7 +70,8 @@ static volatile struct snapshot patched;
 
 static void reject(const char *message, size_t size) {
     // write and _exit are async-signal-safe. No stdio/allocation in the handler.
-    (void)write(STDERR_FILENO, message, size);
+    ssize_t written = write(STDERR_FILENO, message, size);
+    (void)written; // Rejection still exits if the diagnostic cannot be written.
     _exit(2);
 }
 #define REJECT(message) reject(message "\n", sizeof(message "\n") - 1)
