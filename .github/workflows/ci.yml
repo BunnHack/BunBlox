@@ -90,3 +90,17 @@ jobs:
         with:
           name: arm64-fixture-static-checks-${{ matrix.arch }}
           path: target/m1-fixtures/
+
+  arm64-signal-context:
+    name: Native BRK signal-context / aarch64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run owned native BRK probes (not SVC or Mach-O)
+        run: python3 experiments/arm64-signal/check.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-arm64-brk-signal-context
+          path: target/arm64-signal/
